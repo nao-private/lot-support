@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>宝くじ販売サポートアプリ</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 20px;
+    }
+    section {
+      margin-bottom: 20px;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      padding: 4px 0;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 1rem;
+    }
+    p {
+      margin: 8px 0;
+      font-size: 1.1rem;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>宝くじ販売サポートアプリ</h1>
+
+  <!-- 1. 初期表示 -->
+  <section id="lottery-list">
+    <h2>販売中の宝くじ一覧</h2>
+    <ul>
+      <li>宝くじ</li>
+      <li>ジャンボ</li>
+      <li>ロト７（ロトセブン）</li>
+      <li>ロト６（ロトシックス）</li>
+      <li>ミニロト</li>
+      <li>ナンバーズ</li>
+      <li>スクラッチ</li>
+    </ul>
+  </section>
+
+  <!-- 2. 発話誘導 -->
+  <button id="start-btn">発話開始</button>
+
+  <!-- 4. テキスト変換後の表示 -->
+  <section id="text-display">
+    <h2>認識テキスト</h2>
+    <p id="recognized-text">—</p>
+  </section>
+
+  <!-- 6. 解析結果の表示 -->
+  <section id="parsed-display">
+    <h2>解析結果</h2>
+    <p id="parsed-result">—</p>
+  </section>
+
+  <script>
+    const lotteryTypes = [
+      '宝くじ',
+      'ジャンボ',
+      'ロト７',
+      'ロト６',
+      'ミニロト',
+      'ナンバーズ',
+      'スクラッチ'
+    ];
+    const startBtn = document.getElementById('start-btn');
+
+    startBtn.addEventListener('click', () => speakAndBeep());
+
+    // 2. 音声ガイダンス＋ビープ音再生＋認識開始
+    function speakAndBeep() {
+      const guide = new SpeechSynthesisUtterance(
+        'ビープ音の後に、宝くじの種類と枚数を発話してください。'
+      );
+      guide.lang = 'ja-JP';
+      guide.onend = () => {
+        playBeep(300).then(() => {
+          startRecognition();
+        });
+      };
+      speechSynthesis.speak(guide);
+    }
+
+    // ビープ音を生成（duration: ミリ秒）
+    function playBeep(duration = 200, frequency = 1000, volume = 0.5) {
+      return new Promise(resolve => {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = frequency;
+        gain.gain.value = volume;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => {
+          osc.stop();
+          ctx.close();
+          resolve();
+        }, duration);
+      });
+    }
+
+    function startRecognition() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        alert('このブラウザは音声認識に対応していません。');
+        return;
+      }
+
+      // 録音中フィードバック
+      startBtn.textContent = '録音中…';
+      startBtn.disabled = true;
+
+      const recog = new SR();
+      recog.lang = 'ja-JP';
+      recog.interimResults = false;
+      recog.maxAlternatives = 1;
+      recog.start();
+
+      // 10秒後に停止
+      setTimeout(() => recog.stop(), 10000);
+
+      recog.onend = () => {
+        startBtn.textContent = '発話開始';
+        startBtn.disabled = false;
+      };
+
+      recog.onresult = e => {
+        let text = e.results[0][0].transcript.trim();
+        document.getElementById('recognized-text').textContent = text;
+        const result = parseLottery(text);
+        document.getElementById('parsed-result').textContent =
+          result
+            ? `種類: ${result.type} ／ 枚数: ${result.count}枚`
+            : '解析できませんでした。もう一度お試しください。';
+      };
+
+      recog.onerror = e => {
+        console.error('認識エラー:', e.error);
+        document.getElementById('parsed-result').textContent =
+          '音声認識エラーが発生しました。';
+      };
+    }
+
+    function parseLottery(text) {
+      const normalized = text
+        .replace(/ロトセブン/g, 'ロト７')
+        .replace(/ロトシックス/g, 'ロト６');
+
+      const type = lotteryTypes.find(t => normalized.includes(t));
+      if (!type) return null;
+
+      let count = null;
+      const numMatch = normalized.match(/(\d+)\s*枚/);
+      if (numMatch) {
+        count = parseInt(numMatch[1], 10);
+      } else {
+        const kanjiMatch = normalized.match(/([一二三四五六七八九十]+)\s*枚/);
+        if (kanjiMatch) {
+          count = kanjiToNumber(kanjiMatch[1]);
+        }
+      }
+      if (!count || count <= 0) return null;
+      return { type, count };
+    }
+
+    function kanjiToNumber(str) {
+      const map = {
+        '一':1,'二':2,'三':3,'四':4,'五':5,
+        '六':6,'七':7,'八':8,'九':9,'十':10
+      };
+      return [...str].reduce((sum, ch) => sum + (map[ch]||0), 0);
+    }
+  </script>
+
+</body>
+</html>
